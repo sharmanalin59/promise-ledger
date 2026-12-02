@@ -1,5 +1,15 @@
 import type { ApiError } from './types'
 
+export class ApiRequestError extends Error {
+  readonly status: number
+
+  constructor(message: string, status: number) {
+    super(message)
+    this.name = 'ApiRequestError'
+    this.status = status
+  }
+}
+
 let csrfToken: string | null = null
 
 async function ensureCsrf(): Promise<string> {
@@ -31,7 +41,26 @@ async function parseError(response: Response): Promise<string> {
 export async function apiGet<T>(path: string): Promise<T> {
   const response = await fetch(path, { credentials: 'include' })
   if (!response.ok) {
-    throw new Error(await parseError(response))
+    throw new ApiRequestError(await parseError(response), response.status)
+  }
+  return (await response.json()) as T
+}
+
+export async function apiUpload<T>(path: string, body: FormData): Promise<T> {
+  const token = await ensureCsrf()
+  const response = await fetch(path, {
+    method: 'POST',
+    credentials: 'include',
+    headers: {
+      'X-XSRF-TOKEN': token,
+    },
+    body,
+  })
+  if (!response.ok) {
+    if (response.status === 403) {
+      clearCsrfToken()
+    }
+    throw new ApiRequestError(await parseError(response), response.status)
   }
   return (await response.json()) as T
 }
@@ -55,7 +84,7 @@ export async function apiMutate<T>(
     if (response.status === 403) {
       clearCsrfToken()
     }
-    throw new Error(await parseError(response))
+    throw new ApiRequestError(await parseError(response), response.status)
   }
   if (response.status === 204) {
     return null
