@@ -61,7 +61,7 @@ The transcript body, the prompt, the model body, API keys, and the session cooki
 
 ## Resilience
 
-Each provider uses a JDK HTTP client read timeout, default `120s` (`CLAUDE_TIMEOUT`, `GEMINI_TIMEOUT`, `OLLAMA_TIMEOUT`, `XAI_TIMEOUT`). A timeout fails that call. It is not retried. There is no circuit breaker, bulkhead, or concurrency limit. Resilience4j is not a dependency.
+Each provider uses a JDK HTTP client read timeout, default `120s` (`CLAUDE_TIMEOUT`, `GEMINI_TIMEOUT`, `OLLAMA_TIMEOUT`, `XAI_TIMEOUT`). Claude retries transient failures, opens its own circuit after repeated failures, and limits how many calls run at once. Those controls are in `ClaudeClient`. They do not apply to Gemini, Ollama, or Grok. Resilience4j is not a dependency. A Claude extract records token use on `extraction_runs` when the provider returns it.
 
 ## Success and failure
 

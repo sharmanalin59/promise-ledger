@@ -164,6 +164,7 @@ class BidirectionalReconciliationTests {
 		this.jdbcTemplate.update("""
 				DELETE FROM promises WHERE transcript_id IN (SELECT id FROM transcripts WHERE fiscal_year = ?)
 				""", YEAR);
+		this.jdbcTemplate.update("DELETE FROM extraction_runs WHERE transcript_id IN (SELECT id FROM transcripts WHERE fiscal_year = ?)", YEAR);
 		this.jdbcTemplate.update("DELETE FROM transcripts WHERE fiscal_year = ?", YEAR);
 	}
 

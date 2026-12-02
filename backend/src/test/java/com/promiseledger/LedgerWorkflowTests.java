@@ -129,6 +129,7 @@ class LedgerWorkflowTests {
 		this.jdbcTemplate.update("DELETE FROM statement_references");
 		this.jdbcTemplate.update("DELETE FROM evidence");
 		this.jdbcTemplate.update("DELETE FROM promises");
+		this.jdbcTemplate.update("DELETE FROM extraction_runs WHERE transcript_id IN (SELECT id FROM transcripts WHERE fiscal_year = " + YEAR + ")");
 		this.jdbcTemplate.update("DELETE FROM transcripts WHERE fiscal_year = " + YEAR);
 	}
 

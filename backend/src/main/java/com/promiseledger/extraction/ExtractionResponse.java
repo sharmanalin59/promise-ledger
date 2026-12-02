@@ -10,12 +10,13 @@ import com.promiseledger.promise.PromiseStatus;
 import com.promiseledger.statement.StatementReference;
 
 public record ExtractionResponse(UUID transcriptId, int promiseCount, List<ExtractedPromiseResponse> promises,
-		int statementCount, List<ExtractedStatementResponse> statements) {
+		int statementCount, List<ExtractedStatementResponse> statements, ExtractionUsage usage) {
 
-	static ExtractionResponse from(UUID transcriptId, List<Promise> promises, List<StatementReference> statements) {
+	static ExtractionResponse from(UUID transcriptId, List<Promise> promises, List<StatementReference> statements,
+			ExtractionUsage usage) {
 		return new ExtractionResponse(transcriptId, promises.size(),
 				promises.stream().map(ExtractedPromiseResponse::from).toList(), statements.size(),
-				statements.stream().map(ExtractedStatementResponse::from).toList());
+				statements.stream().map(ExtractedStatementResponse::from).toList(), usage);
 	}
 
 	public record ExtractedPromiseResponse(UUID id, String statement, String sourceQuote, String category,
@@ -40,6 +41,10 @@ public record ExtractionResponse(UUID transcriptId, int promiseCount, List<Extra
 					reference.getFiscalQuarter(), reference.getExtractionRunId());
 		}
 
+	}
+
+	public record ExtractionUsage(String provider, String model, int attempts, Integer inputTokens,
+			Integer outputTokens, BigDecimal estimatedCostUsd, long latencyMillis) {
 	}
 
 }

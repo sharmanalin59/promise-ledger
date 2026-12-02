@@ -33,7 +33,8 @@ class SecretsTests {
 		ProviderApiKeys keys = new ProviderApiKeys(new AwsSecretStore(this.properties, aws), this.properties);
 
 		ClaudeClient client = new ClaudeClient(
-				new ClaudeProperties("", "claude-test", "https://api.anthropic.com", Duration.ofSeconds(5), 100), keys);
+				ClaudeProperties.forTests("", "claude-test", "https://api.anthropic.com", Duration.ofSeconds(5), 100),
+				keys);
 
 		assertThat(client.isConfigured()).isTrue();
 		verify(aws).getSecretValue(GetSecretValueRequest.builder()

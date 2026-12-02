@@ -59,6 +59,11 @@ public class SelectingLlmClient implements LlmClient {
 		return client.complete(systemPrompt, userMessage);
 	}
 
+	public ClaudeCompletion lastClaudeCompletion() {
+		LlmClient client = active();
+		return (client instanceof ClaudeClient claude) ? claude.lastCompletion() : null;
+	}
+
 	@Override
 	public String providerName() {
 		return this.properties.provider().name().toLowerCase(Locale.ROOT);

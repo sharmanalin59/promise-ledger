@@ -2,6 +2,7 @@ package com.promiseledger.extraction;
 
 import java.io.IOException;
 import java.io.UncheckedIOException;
+import java.math.BigDecimal;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Comparator;
@@ -32,6 +33,7 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.core.io.ClassPathResource;
 import org.springframework.dao.DataAccessException;
+import org.springframework.transaction.annotation.Transactional;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ProblemDetail;
 import org.springframework.stereotype.Service;
@@ -57,6 +59,8 @@ public class PromiseExtractionService {
 
 	private final ReconciliationRunService reconciliationRunService;
 
+	private final ExtractionRunRepository extractionRunRepository;
+
 	private final TransactionTemplate transactionTemplate;
 
 	private final JsonMapper jsonMapper;
@@ -66,14 +70,15 @@ public class PromiseExtractionService {
 	private final String systemPrompt;
 
 	public PromiseExtractionService(LlmClient llmClient, TranscriptRepository transcriptRepository,
-			PromiseRepository promiseRepository, 			StatementReferenceRepository statementReferenceRepository,
-			ReconciliationRunService reconciliationRunService, TransactionTemplate transactionTemplate,
-			JsonMapper jsonMapper, Validator validator) {
+			PromiseRepository promiseRepository, StatementReferenceRepository statementReferenceRepository,
+			ReconciliationRunService reconciliationRunService, ExtractionRunRepository extractionRunRepository,
+			TransactionTemplate transactionTemplate, JsonMapper jsonMapper, Validator validator) {
 		this.llmClient = llmClient;
 		this.transcriptRepository = transcriptRepository;
 		this.promiseRepository = promiseRepository;
 		this.statementReferenceRepository = statementReferenceRepository;
 		this.reconciliationRunService = reconciliationRunService;
+		this.extractionRunRepository = extractionRunRepository;
 		this.transactionTemplate = transactionTemplate;
 		this.jsonMapper = jsonMapper;
 		this.validator = validator;
@@ -99,6 +104,8 @@ public class PromiseExtractionService {
 		if (!this.llmClient.isConfigured()) {
 			logger.warn("transcriptId={} provider={} model={} stage=configuration status=unavailable", transcriptId,
 					this.llmClient.providerName(), this.llmClient.modelName());
+			recordRun(transcriptId, this.llmClient.providerName(), this.llmClient.modelName(), 0, null, null, null, 0,
+					ExtractionRunStatus.FAILED, ClaudeFailureCategory.NOT_CONFIGURED);
 			throw problem(HttpStatus.SERVICE_UNAVAILABLE,
 					"Promise extraction is unavailable: " + this.llmClient.unconfiguredReason(), null);
 		}
@@ -119,20 +126,31 @@ public class PromiseExtractionService {
 				logger.warn(
 						"transcriptId={} runId={} provider={} model={} stage=provider-request status=timed-out durationMs={}",
 						run.transcriptId, run.runId, run.provider, run.model, run.elapsedMs(), ex);
+				recordRun(run, ex);
 				throw problem(HttpStatus.GATEWAY_TIMEOUT, ex.getMessage() + " No promises were saved.", ex);
 			}
 			catch (ClaudeException ex) {
 				logger.error(
-						"transcriptId={} runId={} provider={} model={} stage=provider-request status=failed durationMs={}",
-						run.transcriptId, run.runId, run.provider, run.model, run.elapsedMs(), ex);
-				throw problem(HttpStatus.BAD_GATEWAY, ex.getMessage() + " No promises were saved.", ex);
+						"transcriptId={} runId={} provider={} model={} stage=provider-request status=failed durationMs={} attempts={} category={}",
+						run.transcriptId, run.runId, run.provider, run.model, run.elapsedMs(), ex.attempts(),
+						ex.category(), ex);
+				recordRun(run, ex);
+				throw problem(statusFor(ex), ex.getMessage() + " No promises were saved.", ex);
 			}
 			logger.info(
 					"transcriptId={} runId={} provider={} model={} stage=provider-response status=received durationMs={} responseChars={}",
 					run.transcriptId, run.runId, run.provider, run.model, run.elapsedMs(),
 					output == null ? 0 : output.length());
 
-			ExtractionOutput parsed = parseAndValidate(run, output, transcript.getText());
+			ClaudeCompletion completion = lastClaudeCompletion();
+			ExtractionOutput parsed;
+			try {
+				parsed = parseAndValidate(run, output, transcript.getText());
+			}
+			catch (ErrorResponseException ex) {
+				recordRun(run, ExtractionRunStatus.FAILED, ClaudeFailureCategory.INVALID_OUTPUT, completion);
+				throw ex;
+			}
 			List<ExtractedPromise> extracted = parsed.promises();
 			List<ExtractedStatement> statements = parsed.statements();
 			ExtractionResult saved;
@@ -159,10 +177,13 @@ public class PromiseExtractionService {
 				logger.error(
 						"transcriptId={} runId={} provider={} model={} stage=persistence status=failed durationMs={}",
 						run.transcriptId, run.runId, run.provider, run.model, run.elapsedMs(), ex);
+				recordRun(run, ExtractionRunStatus.FAILED, ClaudeFailureCategory.PERSISTENCE, completion);
 				throw problem(HttpStatus.INTERNAL_SERVER_ERROR,
 						"Extracted promises could not be saved. No promises were saved.", ex);
 			}
-			ExtractionResult result = saved == null ? new ExtractionResult(List.of(), List.of()) : saved;
+			ExtractionResult storedResult = saved == null ? new ExtractionResult(List.of(), List.of()) : saved;
+			ExtractionResponse.ExtractionUsage usage = recordRun(run, ExtractionRunStatus.SUCCESS, null, completion);
+			ExtractionResult result = new ExtractionResult(storedResult.promises(), storedResult.statements(), usage);
 			logger.info(
 					"transcriptId={} runId={} provider={} model={} stage=completed status=completed durationMs={} candidateCount={} acceptedCount={} savedCount={} statementCandidateCount={} statementSavedCount={} rejectedCount=0",
 					run.transcriptId, run.runId, run.provider, run.model, run.elapsedMs(), extracted.size(),
@@ -180,6 +201,69 @@ public class PromiseExtractionService {
 			recordFailure(transcriptId, "Promise extraction failed.");
 			throw ex;
 		}
+	}
+
+	@Transactional(readOnly = true)
+	public List<ExtractionRunResponse> extractions(UUID transcriptId) {
+		if (!this.transcriptRepository.existsById(transcriptId)) {
+			throw problem(HttpStatus.NOT_FOUND, "Transcript " + transcriptId + " was not found.", null);
+		}
+		return this.extractionRunRepository.findByTranscriptIdOrderByCreatedAtDesc(transcriptId)
+			.stream()
+			.map(ExtractionRunResponse::from)
+			.toList();
+	}
+
+	private ClaudeCompletion lastClaudeCompletion() {
+		if (this.llmClient instanceof SelectingLlmClient selector) {
+			return selector.lastClaudeCompletion();
+		}
+		if (this.llmClient instanceof ClaudeClient claude) {
+			return claude.lastCompletion();
+		}
+		return null;
+	}
+
+	private ExtractionResponse.ExtractionUsage recordRun(Run run, ClaudeException ex) {
+		return recordRun(run.transcriptId, ClaudeCompletion.PROVIDER, run.model, ex.attempts(), ex.inputTokens(),
+				ex.outputTokens(), ex.estimatedCostUsd(), run.elapsedMs(), ExtractionRunStatus.FAILED, ex.category());
+	}
+
+	private ExtractionResponse.ExtractionUsage recordRun(Run run, ExtractionRunStatus status,
+			ClaudeFailureCategory category, ClaudeCompletion completion) {
+		int attempts = (completion == null) ? 1 : completion.attempts();
+		Integer inputTokens = (completion == null) ? null : completion.inputTokens();
+		Integer outputTokens = (completion == null) ? null : completion.outputTokens();
+		BigDecimal cost = (completion == null) ? null : completion.estimatedCostUsd();
+		String provider = (completion == null) ? run.provider : completion.provider();
+		String model = (completion == null) ? run.model : completion.model();
+		return recordRun(run.transcriptId, provider, model, attempts, inputTokens, outputTokens, cost, run.elapsedMs(),
+				status, category);
+	}
+
+	private ExtractionResponse.ExtractionUsage recordRun(UUID transcriptId, String provider, String model, int attempts,
+			Integer inputTokens, Integer outputTokens, BigDecimal estimatedCostUsd, long latencyMillis,
+			ExtractionRunStatus status, ClaudeFailureCategory category) {
+		try {
+			this.transactionTemplate.executeWithoutResult((tx) -> this.extractionRunRepository
+				.saveAndFlush(new ExtractionRun(this.transcriptRepository.getReferenceById(transcriptId), provider,
+						model, attempts, inputTokens, outputTokens, estimatedCostUsd, latencyMillis, category,
+						status)));
+		}
+		catch (DataAccessException ex) {
+			logger.error("Could not record extraction usage for transcript {}", transcriptId, ex);
+		}
+		return new ExtractionResponse.ExtractionUsage(provider, model, attempts, inputTokens, outputTokens,
+				estimatedCostUsd, latencyMillis);
+	}
+
+	private static HttpStatus statusFor(ClaudeException ex) {
+		return switch (ex.category()) {
+			case TIMEOUT -> HttpStatus.GATEWAY_TIMEOUT;
+			case CIRCUIT_OPEN, BUSY, NOT_CONFIGURED -> HttpStatus.SERVICE_UNAVAILABLE;
+			case INPUT_TOO_LARGE -> HttpStatus.BAD_REQUEST;
+			default -> HttpStatus.BAD_GATEWAY;
+		};
 	}
 
 	private void recordPending(UUID transcriptId) {

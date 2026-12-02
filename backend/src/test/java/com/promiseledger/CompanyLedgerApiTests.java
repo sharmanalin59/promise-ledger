@@ -84,6 +84,7 @@ class CompanyLedgerApiTests {
 	void cleanup() {
 		this.jdbcTemplate.update("DELETE FROM evidence");
 		this.jdbcTemplate.update("DELETE FROM promises");
+		this.jdbcTemplate.update("DELETE FROM extraction_runs");
 		this.jdbcTemplate.update("DELETE FROM transcripts");
 	}
 

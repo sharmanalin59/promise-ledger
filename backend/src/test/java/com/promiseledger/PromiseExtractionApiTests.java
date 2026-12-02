@@ -116,6 +116,7 @@ class PromiseExtractionApiTests {
 
 	@AfterEach
 	void deleteTestData() {
+		this.jdbcTemplate.update("DELETE FROM extraction_runs");
 		this.jdbcTemplate.update("DELETE FROM promise_development_supports");
 		this.jdbcTemplate.update("DELETE FROM promise_relationship_statements");
 		this.jdbcTemplate.update("DELETE FROM promise_relationships");
@@ -166,6 +167,9 @@ class PromiseExtractionApiTests {
 			.containsExactlyInAnyOrder(PromiseImportance.HIGH, PromiseImportance.MEDIUM);
 		assertThat(saved).extracting(Promise::getSourceQuote)
 			.contains("we plan to hire 2,000 engineers by March 2027");
+		assertThat(this.jdbcTemplate.queryForObject(
+				"SELECT COUNT(*) FROM extraction_runs WHERE transcript_id = ? AND status = 'SUCCESS'", Integer.class,
+				this.transcriptId.toString())).isEqualTo(1);
 	}
 
 	@Test

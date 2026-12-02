@@ -620,12 +620,12 @@ Each row states what the code does, why that shape is in the tree, and the limit
 | Transaction per statement | Implemented | `TransactionTemplate` inside Stage A | One bad statement does not roll back the whole extract | Stage B must not run on other threads while that test transaction is open | `ReconciliationRunService` |
 | Bounded search | Implemented | Pool of 4, or the caller thread | Independent searches can overlap after commit | Dependent identity resolution stays sequential so two threads cannot create the same development | `BoundedSearchRunner` |
 | No nested savepoint | Implemented | `exists` then `saveAndFlush` | Spring's JPA transaction manager throws if code asks for a savepoint | A unique violation inside an open transaction aborts the rest of that transaction | `RelationshipTaskService.saveOnce` |
-| LLM call | Implemented | One provider, 120s timeout, JSON checked before save | The model proposes structure. The database keeps the system of record | No retry, circuit breaker, or rate limiter. Resilience4j is not a dependency. Gemini's extraction schema is only on `completeExtraction` | `LlmClient`, `GeminiClient`, `backend/pom.xml` |
+| LLM call | Implemented | One selected provider. Gemini is the default. Claude retries transient failures, opens its own circuit after repeated failures, and limits concurrent calls. A successful or failed extract writes `extraction_runs` (V16), including Claude token counts when the provider returns them | The model proposes structure. The database keeps the system of record | Resilience4j is not a dependency. Retry, the circuit, and the concurrency limit apply to Claude only. Gemini's extraction schema is only on `completeExtraction` | `LlmClient`, `ClaudeClient`, `GeminiClient` |
 | Embeddings | Implemented, optional | pgvector rank, default on, tests set `embeddings.enabled=false` | Similar wording can surface a candidate | Rank is not a match and not a probability. A failed embedding call keeps structured search | `HybridCandidateRetriever`, `PromiseEmbeddingStore` |
 | Reporting dates | Implemented for new rows | `ReportingDate` and columns from V15 | Chronology must follow the period being discussed | Legacy `origin_date` stays null. Precision `QUARTER` is not a day | `ReportingDate` |
 | Assessment versions | Implemented | Insert a new row for a quarter whose inputs changed | Silence is not a miss, and an old reading stays readable | Only `QUARTERLY`. A new version does not inherit an override | `PromiseAssessmentService`, `CompanyAssessmentService` |
 | Sessions | Implemented | `JSESSIONID` and CSRF cookie | The MVP forbids OAuth and roles | Any signed-in user can write feedback and overrides | `SecurityConfig` |
-| Logging | Partial | Stage, ids, and failure messages | Enough to debug a local run | No token counts, no trace id, no log shipping | `application.properties` `logging.level.com.promiseledger` |
+| Logging | Partial | Stage, ids, and failure messages. Claude failures also log attempt count and failure category | Enough to debug a local run | Token counts are stored on `extraction_runs`, not written to the log line. No trace id and no log shipping | `application.properties` `logging.level.com.promiseledger` |
 | Queue / scheduler / outbox | Missing | Not in the Java sources | Compose mentions SQS as a later addition | Do not document a worker | `docker-compose.yml` comment |
 
 The concurrency limit is an inferred fit for a synchronous monolith: the HTTP call waits for Stage B, so a small in-process pool is enough and a broker would be a second system.
@@ -785,6 +785,8 @@ Later the same day, after Gemini's extraction schema was limited to `completeExt
 `.\mvnw.cmd test`
 
 Result: **BUILD SUCCESS**. Tests run: 173. Failures: 0. Errors: 0. Skipped: 1. Frontend `npm test` again passed 7 files and 11 tests. The four new tests reject an extraction-shaped classifier reply, prove a committed decision can be counted after its session closes, and prove a non-extraction Gemini call does not send the extraction schema.
+
+After merging `origin/main` (SCRUM-31) the same day, `.\mvnw.cmd test` reported **BUILD SUCCESS**. Tests run: 181. Failures: 0. Errors: 0. Skipped: 1. The added tests cover Claude retry, the circuit breaker, and the concurrency limit. Frontend `npm test` again passed 7 files and 11 tests. A fresh PostgreSQL database applies V1 through V16. The existing local database still has V1–V15 only; V16 was not applied to it.
 
 PowerShell splits a comma, so a focused run is quoted: `.\mvnw.cmd test "-Dtest=ReportingDateReconciliationTests"`.
 

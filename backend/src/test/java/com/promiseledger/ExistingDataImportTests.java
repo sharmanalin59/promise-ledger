@@ -38,7 +38,7 @@ class ExistingDataImportTests {
 		try {
 			Flyway flyway = Flyway.configure().dataSource(dataSource).load();
 			flyway.migrate();
-			assertThat(flyway.info().applied()).hasSize(15);
+			assertThat(flyway.info().applied()).hasSize(16);
 
 			JdbcTemplate jdbc = new JdbcTemplate(dataSource);
 			jdbc.execute(
