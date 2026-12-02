@@ -1,20 +1,35 @@
 services:
-  mysql:
-    image: mysql:8.4
+  postgres:
+    image: pgvector/pgvector:pg16
+    container_name: promise-ledger-postgres
     environment:
-      MYSQL_DATABASE: ${DB_NAME:-promiseledger}
-      MYSQL_USER: ${DB_USERNAME:-promiseledger}
-      MYSQL_PASSWORD: ${DB_PASSWORD:-promiseledger}
-      MYSQL_ROOT_PASSWORD: ${DB_ROOT_PASSWORD:-promiseledger-root}
+      POSTGRES_DB: ${DB_NAME:-promiseledger}
+      POSTGRES_USER: ${DB_USERNAME:-promiseledger}
+      POSTGRES_PASSWORD: ${DB_PASSWORD:-promiseledger}
+      TZ: UTC
+    command: ["postgres", "-c", "timezone=UTC"]
     ports:
-      - "${DB_PORT:-3306}:3306"
+      - "${DB_PORT:-5432}:5432"
     volumes:
-      - mysql-data:/var/lib/mysql
+      - postgres-data:/var/lib/postgresql/data
     healthcheck:
-      test: ["CMD", "mysqladmin", "ping", "-h", "localhost"]
+      test: ["CMD-SHELL", "pg_isready -U $$POSTGRES_USER -d $$POSTGRES_DB"]
       interval: 5s
       timeout: 5s
       retries: 20
 
+  localstack:
+    image: localstack/localstack:4.9
+    container_name: promise-ledger-localstack
+    ports:
+      - "4566:4566"
+    environment:
+      # Add sqs here when asynchronous processing is implemented.
+      SERVICES: secretsmanager
+      PERSISTENCE: 1
+    volumes:
+      - localstack-data:/var/lib/localstack
+
 volumes:
-  mysql-data:
+  postgres-data:
+  localstack-data:

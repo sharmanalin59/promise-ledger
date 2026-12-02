@@ -5,14 +5,25 @@ import java.io.UncheckedIOException;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.UUID;
+import java.util.regex.Pattern;
 
 import com.promiseledger.extraction.ExtractionOutput.ExtractedPromise;
+import com.promiseledger.extraction.ExtractionOutput.ExtractedStatement;
 import com.promiseledger.promise.Promise;
 import com.promiseledger.promise.PromiseImportance;
 import com.promiseledger.promise.PromiseRepository;
+import com.promiseledger.reconciliation.ReconciliationRunService;
+import com.promiseledger.statement.ReportingDate;
+import com.promiseledger.statement.StatementReference;
+import com.promiseledger.statement.StatementReferenceRepository;
+import com.promiseledger.transcript.ContentHash;
+import com.promiseledger.transcript.ExtractionStatus;
 import com.promiseledger.transcript.Transcript;
 import com.promiseledger.transcript.TranscriptRepository;
 import jakarta.validation.ConstraintViolation;
@@ -34,11 +45,17 @@ public class PromiseExtractionService {
 
 	private static final Logger logger = LoggerFactory.getLogger(PromiseExtractionService.class);
 
-	private final ClaudeClient claudeClient;
+	private static final Pattern PAGE_MARKER = Pattern.compile("(?i)^page \\d+ of \\d+$");
+
+	private final LlmClient llmClient;
 
 	private final TranscriptRepository transcriptRepository;
 
 	private final PromiseRepository promiseRepository;
+
+	private final StatementReferenceRepository statementReferenceRepository;
+
+	private final ReconciliationRunService reconciliationRunService;
 
 	private final TransactionTemplate transactionTemplate;
 
@@ -48,74 +65,172 @@ public class PromiseExtractionService {
 
 	private final String systemPrompt;
 
-	public PromiseExtractionService(ClaudeClient claudeClient, TranscriptRepository transcriptRepository,
-			PromiseRepository promiseRepository, TransactionTemplate transactionTemplate, JsonMapper jsonMapper,
-			Validator validator) {
-		this.claudeClient = claudeClient;
+	public PromiseExtractionService(LlmClient llmClient, TranscriptRepository transcriptRepository,
+			PromiseRepository promiseRepository, 			StatementReferenceRepository statementReferenceRepository,
+			ReconciliationRunService reconciliationRunService, TransactionTemplate transactionTemplate,
+			JsonMapper jsonMapper, Validator validator) {
+		this.llmClient = llmClient;
 		this.transcriptRepository = transcriptRepository;
 		this.promiseRepository = promiseRepository;
+		this.statementReferenceRepository = statementReferenceRepository;
+		this.reconciliationRunService = reconciliationRunService;
 		this.transactionTemplate = transactionTemplate;
 		this.jsonMapper = jsonMapper;
 		this.validator = validator;
 		this.systemPrompt = loadPrompt();
 	}
 
-	public List<Promise> extract(UUID transcriptId) {
-		Transcript transcript = this.transcriptRepository.findById(transcriptId)
-			.orElseThrow(() -> problem(HttpStatus.NOT_FOUND, "Transcript " + transcriptId + " was not found.", null));
-		requireNoExistingPromises(transcriptId);
-		if (!this.claudeClient.isConfigured()) {
+	public ExtractionResult extract(UUID transcriptId) {
+		Transcript transcript = this.transcriptRepository.findById(transcriptId).orElseThrow(() -> {
+			logger.warn("transcriptId={} stage=lookup status=not-found", transcriptId);
+			return problem(HttpStatus.NOT_FOUND, "Transcript " + transcriptId + " was not found.", null);
+		});
+		if (transcript.getExtractionStatus() == ExtractionStatus.PENDING) {
+			logger.warn("transcriptId={} stage=lookup status=rejected reason=already-pending", transcriptId);
+			throw problem(HttpStatus.CONFLICT,
+					"Extraction is already in progress for transcript " + transcriptId + ".", null);
+		}
+		if (transcript.getExtractionStatus() == ExtractionStatus.EXTRACTED
+				|| this.promiseRepository.existsByTranscriptId(transcriptId)) {
+			logger.warn("transcriptId={} stage=lookup status=rejected reason=already-extracted", transcriptId);
+			throw problem(HttpStatus.CONFLICT,
+					"Promises have already been extracted for transcript " + transcriptId + ".", null);
+		}
+		if (!this.llmClient.isConfigured()) {
+			logger.warn("transcriptId={} provider={} model={} stage=configuration status=unavailable", transcriptId,
+					this.llmClient.providerName(), this.llmClient.modelName());
 			throw problem(HttpStatus.SERVICE_UNAVAILABLE,
-					"Promise extraction is unavailable: the Claude API key is not configured.", null);
+					"Promise extraction is unavailable: " + this.llmClient.unconfiguredReason(), null);
 		}
 
-		logger.info("Extraction started for transcript {}", transcriptId);
-		String output;
+		recordPending(transcriptId);
+		Run run = new Run(transcriptId, UUID.randomUUID(), this.llmClient.providerName(), this.llmClient.modelName(),
+				System.nanoTime());
+		logger.info(
+				"transcriptId={} runId={} provider={} model={} stage=started status=running",
+				run.transcriptId, run.runId, run.provider, run.model);
 		try {
-			output = this.claudeClient.complete(this.systemPrompt,
-					"<transcript>\n" + transcript.getText() + "\n</transcript>");
-		}
-		catch (ClaudeTimeoutException ex) {
-			logger.warn("Extraction failed for transcript {}: {}", transcriptId, ex.getMessage());
-			throw problem(HttpStatus.GATEWAY_TIMEOUT, ex.getMessage() + " No promises were saved.", ex);
-		}
-		catch (ClaudeException ex) {
-			logger.warn("Extraction failed for transcript {}: {}", transcriptId, ex.getMessage());
-			throw problem(HttpStatus.BAD_GATEWAY, ex.getMessage() + " No promises were saved.", ex);
-		}
+			String output;
+			try {
+				output = this.llmClient.completeExtraction(this.systemPrompt,
+						"<transcript>\n" + transcript.getText() + "\n</transcript>");
+			}
+			catch (ClaudeTimeoutException ex) {
+				logger.warn(
+						"transcriptId={} runId={} provider={} model={} stage=provider-request status=timed-out durationMs={}",
+						run.transcriptId, run.runId, run.provider, run.model, run.elapsedMs(), ex);
+				throw problem(HttpStatus.GATEWAY_TIMEOUT, ex.getMessage() + " No promises were saved.", ex);
+			}
+			catch (ClaudeException ex) {
+				logger.error(
+						"transcriptId={} runId={} provider={} model={} stage=provider-request status=failed durationMs={}",
+						run.transcriptId, run.runId, run.provider, run.model, run.elapsedMs(), ex);
+				throw problem(HttpStatus.BAD_GATEWAY, ex.getMessage() + " No promises were saved.", ex);
+			}
+			logger.info(
+					"transcriptId={} runId={} provider={} model={} stage=provider-response status=received durationMs={} responseChars={}",
+					run.transcriptId, run.runId, run.provider, run.model, run.elapsedMs(),
+					output == null ? 0 : output.length());
 
-		List<ExtractedPromise> extracted = parseAndValidate(transcriptId, output, transcript.getText());
-		List<Promise> saved;
-		try {
-			saved = this.transactionTemplate.execute((status) -> {
-				requireNoExistingPromises(transcriptId);
-				return this.promiseRepository
-					.saveAllAndFlush(extracted.stream().map((item) -> toPromise(transcript, item)).toList());
-			});
+			ExtractionOutput parsed = parseAndValidate(run, output, transcript.getText());
+			List<ExtractedPromise> extracted = parsed.promises();
+			List<ExtractedStatement> statements = parsed.statements();
+			ExtractionResult saved;
+			try {
+				saved = this.transactionTemplate.execute((status) -> {
+					if (this.promiseRepository.existsByTranscriptId(transcriptId)) {
+						logger.warn(
+								"transcriptId={} runId={} provider={} model={} stage=persistence status=rejected reason=already-extracted durationMs={}",
+								run.transcriptId, run.runId, run.provider, run.model, run.elapsedMs());
+						throw problem(HttpStatus.CONFLICT,
+								"Promises have already been extracted for transcript " + transcriptId + ".", null);
+					}
+					List<Promise> stored = this.promiseRepository
+						.saveAllAndFlush(extracted.stream().map((item) -> toPromise(transcript, item)).toList());
+					List<StatementReference> storedStatements = saveStatements(transcript, statements, run);
+					Transcript current = this.transcriptRepository.findById(transcriptId).orElseThrow();
+					current.setExtractionStatus(ExtractionStatus.EXTRACTED);
+					current.setExtractionError(null);
+					this.transcriptRepository.saveAndFlush(current);
+					return new ExtractionResult(stored, storedStatements);
+				});
+			}
+			catch (DataAccessException ex) {
+				logger.error(
+						"transcriptId={} runId={} provider={} model={} stage=persistence status=failed durationMs={}",
+						run.transcriptId, run.runId, run.provider, run.model, run.elapsedMs(), ex);
+				throw problem(HttpStatus.INTERNAL_SERVER_ERROR,
+						"Extracted promises could not be saved. No promises were saved.", ex);
+			}
+			ExtractionResult result = saved == null ? new ExtractionResult(List.of(), List.of()) : saved;
+			logger.info(
+					"transcriptId={} runId={} provider={} model={} stage=completed status=completed durationMs={} candidateCount={} acceptedCount={} savedCount={} statementCandidateCount={} statementSavedCount={} rejectedCount=0",
+					run.transcriptId, run.runId, run.provider, run.model, run.elapsedMs(), extracted.size(),
+					extracted.size(), result.promises().size(), statements.size(), result.statements().size());
+			this.reconciliationRunService.executeAfterExtraction(run.transcriptId, run.runId(), result.statements());
+			return result;
 		}
-		catch (DataAccessException ex) {
-			logger.error("Extraction failed for transcript {}: promises could not be saved", transcriptId, ex);
-			throw problem(HttpStatus.INTERNAL_SERVER_ERROR,
-					"Extracted promises could not be saved. No promises were saved.", ex);
+		catch (ErrorResponseException ex) {
+			if (ex.getStatusCode().value() != HttpStatus.CONFLICT.value()) {
+				recordFailure(transcriptId, ex.getBody() == null ? null : ex.getBody().getDetail());
+			}
+			throw ex;
 		}
-		logger.info("Extraction completed for transcript {}: {} promises saved", transcriptId, saved.size());
-		return saved;
+		catch (RuntimeException ex) {
+			recordFailure(transcriptId, "Promise extraction failed.");
+			throw ex;
+		}
 	}
 
-	private List<ExtractedPromise> parseAndValidate(UUID transcriptId, String output, String transcriptText) {
+	private void recordPending(UUID transcriptId) {
+		this.transactionTemplate.executeWithoutResult((status) -> {
+			Transcript current = this.transcriptRepository.findById(transcriptId).orElseThrow();
+			current.setExtractionStatus(ExtractionStatus.PENDING);
+			current.setExtractionError(null);
+			this.transcriptRepository.saveAndFlush(current);
+		});
+	}
+
+	private void recordFailure(UUID transcriptId, String message) {
+		try {
+			this.transactionTemplate.executeWithoutResult((status) -> {
+				Transcript current = this.transcriptRepository.findById(transcriptId).orElse(null);
+				if (current == null || current.getExtractionStatus() == ExtractionStatus.EXTRACTED) {
+					return;
+				}
+				current.setExtractionStatus(ExtractionStatus.FAILED);
+				current.setExtractionError(trimError(message));
+				this.transcriptRepository.saveAndFlush(current);
+			});
+		}
+		catch (RuntimeException ex) {
+			logger.error("transcriptId={} stage=persistence status=failed reason=status-not-recorded", transcriptId,
+					ex);
+		}
+	}
+
+	private static String trimError(String message) {
+		if (message == null || message.isBlank()) {
+			return "Promise extraction failed.";
+		}
+		String trimmed = message.strip();
+		return trimmed.length() <= 500 ? trimmed : trimmed.substring(0, 500);
+	}
+
+	private ExtractionOutput parseAndValidate(Run run, String output, String transcriptText) {
 		String json = stripMarkdownFence(output);
 		if (json.isEmpty()) {
-			throw invalidOutput(transcriptId, "Claude returned an empty response.", List.of());
+			throw invalidOutput(run, "Claude returned an empty response.", 0, List.of());
 		}
 		ExtractionOutput parsed;
 		try {
 			parsed = this.jsonMapper.readValue(json, ExtractionOutput.class);
 		}
 		catch (JacksonException ex) {
-			throw invalidOutput(transcriptId, "Claude returned malformed JSON.", List.of());
+			throw invalidOutput(run, "Claude returned malformed JSON.", 0, List.of());
 		}
 		if (parsed == null) {
-			throw invalidOutput(transcriptId, "Claude returned malformed JSON.", List.of());
+			throw invalidOutput(run, "Claude returned malformed JSON.", 0, List.of());
 		}
 
 		List<String> errors = new ArrayList<>(this.validator.validate(parsed)
@@ -123,27 +238,71 @@ public class PromiseExtractionService {
 			.sorted(Comparator.comparing((ConstraintViolation<ExtractionOutput> violation) -> violation
 				.getPropertyPath()
 				.toString()))
-			.map((violation) -> violation.getPropertyPath() + ": " + violation.getMessage())
+			.map(PromiseExtractionService::renderViolation)
 			.toList());
 		if (errors.isEmpty()) {
-			String normalizedTranscript = normalize(transcriptText);
 			for (int i = 0; i < parsed.promises().size(); i++) {
-				if (!normalizedTranscript.contains(normalize(parsed.promises().get(i).sourceQuote()))) {
+				if (!quoteFound(transcriptText, parsed.promises().get(i).sourceQuote())) {
 					errors.add("promises[" + i + "].sourceQuote: was not found in the transcript");
 				}
 			}
+			for (int i = 0; i < parsed.statements().size(); i++) {
+				ExtractedStatement statement = parsed.statements().get(i);
+				if (!quoteFound(transcriptText, statement.exactQuote())) {
+					errors.add("statements[" + i + "].exactQuote: was not found in the transcript");
+				}
+				if ("INFERRED".equals(statement.attribution()) && blankToNull(statement.interpretation()) == null) {
+					errors.add("statements[" + i + "].interpretation: is required when attribution is INFERRED");
+				}
+			}
 		}
+		int candidateCount = parsed.promises() == null ? 0 : parsed.promises().size();
 		if (!errors.isEmpty()) {
-			throw invalidOutput(transcriptId, "Claude returned promises that failed validation.", errors);
+			throw invalidOutput(run, "Claude returned promises that failed validation.", candidateCount, errors);
 		}
-		return parsed.promises();
+		int statementCount = parsed.statements().size();
+		logger.info(
+				"transcriptId={} runId={} provider={} model={} stage=validation status=accepted durationMs={} candidateCount={} acceptedCount={} statementCandidateCount={} rejectedCount=0",
+				run.transcriptId, run.runId, run.provider, run.model, run.elapsedMs(), candidateCount, candidateCount,
+				statementCount);
+		return parsed;
 	}
 
-	private void requireNoExistingPromises(UUID transcriptId) {
-		if (this.promiseRepository.existsByTranscriptId(transcriptId)) {
-			throw problem(HttpStatus.CONFLICT,
-					"Promises have already been extracted for transcript " + transcriptId + ".", null);
+	private List<StatementReference> saveStatements(Transcript transcript, List<ExtractedStatement> statements, Run run) {
+		Map<String, StatementReference> batch = new LinkedHashMap<>();
+		for (ExtractedStatement item : statements) {
+			String quote = item.exactQuote().strip();
+			String location = blankToNull(item.sourceLocation());
+			String locationKey = location == null ? "" : location;
+			String hash = ContentHash.sha256(quote);
+			String key = hash + "\n" + locationKey;
+			StatementReference reference = batch.get(key);
+			if (reference == null) {
+				reference = this.statementReferenceRepository.findByIdentity(transcript.getId(), hash, locationKey)
+					.orElse(null);
+			}
+			if (reference == null) {
+				reference = new StatementReference(transcript, quote, transcript.getFiscalYear(),
+						transcript.getFiscalQuarter());
+				reference.setSpeaker(blankToNull(item.speaker()));
+				reference.setSpeakerRole(blankToNull(item.speakerRole()));
+				reference.setSourceLocation(location);
+				reference.setAttribution(item.attribution());
+				reference.setInterpretation(blankToNull(item.interpretation()));
+				reference.setConfidence(item.confidence());
+				reference.setExtractionRunId(run.runId());
+				reference.setExtractionMetadata("provider=" + run.provider() + ";model=" + run.model());
+			}
+			else if (reference.getExtractionRunId() == null) {
+				reference.setExtractionRunId(run.runId());
+			}
+			reference.getCategories().addAll(item.categories());
+			batch.put(key, reference);
 		}
+		List<StatementReference> stored = new ArrayList<>(
+				this.statementReferenceRepository.saveAllAndFlush(batch.values()));
+		stored.forEach((reference) -> reference.getCategories().size());
+		return stored;
 	}
 
 	private static Promise toPromise(Transcript transcript, ExtractedPromise item) {
@@ -152,11 +311,19 @@ public class PromiseExtractionService {
 		promise.setSourceQuote(item.sourceQuote().strip());
 		promise.setCategory(blankToNull(item.category()));
 		promise.setTimeframe(blankToNull(item.timeframe()));
+		ReportingDate.Value reported = ReportingDate.quarter(transcript.getFiscalYear(), transcript.getFiscalQuarter());
+		promise.setOriginDate(reported.date());
+		promise.setOriginDatePrecision(reported.precision());
 		return promise;
 	}
 
-	private static ErrorResponseException invalidOutput(UUID transcriptId, String detail, List<String> errors) {
-		logger.warn("Extraction failed for transcript {}: {} {}", transcriptId, detail, errors);
+	private ErrorResponseException invalidOutput(Run run, String detail, int candidateCount, List<String> errors) {
+		logger.warn(
+				"transcriptId={} runId={} provider={} model={} stage=validation status=rejected durationMs={} candidateCount={} rejectedCount={} reason={}",
+				run.transcriptId, run.runId, run.provider, run.model, run.elapsedMs(), candidateCount, errors.size(),
+				detail);
+		logger.warn("transcriptId={} runId={} stage=validation validationErrors={}", run.transcriptId, run.runId,
+				errors);
 		ErrorResponseException ex = problem(HttpStatus.BAD_GATEWAY, detail + " No promises were saved.", null);
 		if (!errors.isEmpty()) {
 			ex.getBody().setProperty("errors", errors);
@@ -180,6 +347,64 @@ public class PromiseExtractionService {
 		return text.strip();
 	}
 
+	static boolean quoteFound(String transcript, String quote) {
+		String normalizedQuote = normalize(quote);
+		if (normalizedQuote.isEmpty()) {
+			return false;
+		}
+		if (normalize(transcript).contains(normalizedQuote)) {
+			return true;
+		}
+		return normalize(withoutRunningHeaders(transcript)).contains(normalizedQuote);
+	}
+
+	/**
+	 * Drops a PDF running header that PDFBox inserts between the words of a sentence.
+	 * A header counts only when the same short lines sit immediately before "Page N of M"
+	 * at least three times. Spoken lines are kept, including a line that merely mentions
+	 * the company name.
+	 */
+	static String withoutRunningHeaders(String text) {
+		String[] lines = text.split("\\R", -1);
+		List<Integer> markers = new ArrayList<>();
+		for (int i = 0; i < lines.length; i++) {
+			if (PAGE_MARKER.matcher(lines[i].strip()).matches()) {
+				markers.add(i);
+			}
+		}
+		Map<String, Integer> bannerCounts = new HashMap<>();
+		for (int marker : markers) {
+			int seen = 0;
+			for (int j = marker - 1; j >= 0 && seen < 2; j--) {
+				String trimmed = lines[j].strip();
+				if (trimmed.isEmpty()) {
+					continue;
+				}
+				bannerCounts.merge(trimmed, 1, Integer::sum);
+				seen++;
+			}
+		}
+		StringBuilder kept = new StringBuilder();
+		for (String line : lines) {
+			String trimmed = line.strip();
+			int count = bannerCounts.getOrDefault(trimmed, 0);
+			if (PAGE_MARKER.matcher(trimmed).matches() || count >= 3) {
+				continue;
+			}
+			kept.append(line).append('\n');
+		}
+		return kept.toString();
+	}
+
+	private static String renderViolation(ConstraintViolation<ExtractionOutput> violation) {
+		String rendered = violation.getPropertyPath() + ": " + violation.getMessage();
+		if (violation.getInvalidValue() instanceof String value && value.length() <= 64
+				&& violation.getPropertyPath().toString().contains("categories")) {
+			rendered = rendered + " (was '" + value + "')";
+		}
+		return rendered;
+	}
+
 	static String normalize(String text) {
 		return text.replace('\u2018', '\'')
 			.replace('\u2019', '\'')
@@ -194,6 +419,14 @@ public class PromiseExtractionService {
 
 	private static String blankToNull(String value) {
 		return (value == null || value.isBlank()) ? null : value.strip();
+	}
+
+	private record Run(UUID transcriptId, UUID runId, String provider, String model, long startedNanos) {
+
+		long elapsedMs() {
+			return (System.nanoTime() - this.startedNanos) / 1_000_000L;
+		}
+
 	}
 
 	private static String loadPrompt() {

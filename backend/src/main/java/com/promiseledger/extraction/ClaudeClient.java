@@ -10,6 +10,7 @@ import java.util.stream.Collectors;
 
 import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
 import com.fasterxml.jackson.annotation.JsonProperty;
+import com.promiseledger.secrets.ProviderApiKeys;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.MediaType;
 import org.springframework.http.client.JdkClientHttpRequestFactory;
@@ -20,7 +21,7 @@ import org.springframework.web.client.RestClientException;
 import org.springframework.web.client.RestClientResponseException;
 
 @Component
-public class ClaudeClient {
+public class ClaudeClient implements LlmClient {
 
 	private static final String API_VERSION = "2023-06-01";
 
@@ -31,8 +32,10 @@ public class ClaudeClient {
 	private final RestClient restClient;
 
 	@Autowired
-	public ClaudeClient(ClaudeProperties properties) {
-		this(properties, RestClient.builder().requestFactory(requestFactory(properties.timeout())));
+	public ClaudeClient(ClaudeProperties properties, ProviderApiKeys apiKeys) {
+		this(new ClaudeProperties(apiKeys.claude(properties.apiKey()), properties.model(), properties.baseUrl(),
+				properties.timeout(), properties.maxTokens()),
+				RestClient.builder().requestFactory(requestFactory(properties.timeout())));
 	}
 
 	ClaudeClient(ClaudeProperties properties, RestClient.Builder restClientBuilder) {
@@ -42,8 +45,18 @@ public class ClaudeClient {
 			.build();
 	}
 
+	@Override
 	public boolean isConfigured() {
 		return this.properties.hasApiKey();
+	}
+
+	public String modelName() {
+		return this.properties.model();
+	}
+
+	@Override
+	public String unconfiguredReason() {
+		return "the Claude API key is not configured.";
 	}
 
 	/**
@@ -51,6 +64,7 @@ public class ClaudeClient {
 	 * @throws ClaudeTimeoutException if Claude does not respond within the configured timeout
 	 * @throws ClaudeException for any other provider failure
 	 */
+	@Override
 	public String complete(String systemPrompt, String userMessage) {
 		if (!isConfigured()) {
 			throw new ClaudeException("Claude API key is not configured.");

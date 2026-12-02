@@ -11,6 +11,7 @@ import com.promiseledger.promise.Promise;
 import com.promiseledger.promise.PromiseImportance;
 import com.promiseledger.promise.PromiseRepository;
 import com.promiseledger.promise.PromiseStatus;
+import com.promiseledger.transcript.ExtractionStatus;
 import com.promiseledger.transcript.Transcript;
 import com.promiseledger.transcript.TranscriptRepository;
 import org.junit.jupiter.api.AfterEach;
@@ -61,8 +62,9 @@ class CompanyLedgerApiTests {
 	@BeforeEach
 	void seed() {
 		this.company = this.companyRepository.findByTicker("KPITTECH").orElseThrow();
-		Transcript q2 = this.transcriptRepository
-			.save(new Transcript(this.company, 2026, 2, "Q2 call. We expect margins of 20% by FY27."));
+		Transcript q2 = new Transcript(this.company, 2026, 2, "Q2 call. We expect margins of 20% by FY27.");
+		q2.setExtractionStatus(ExtractionStatus.EXTRACTED);
+		q2 = this.transcriptRepository.save(q2);
 		// Q1 transcript with zero promises — must appear as empty, not as a miss.
 		this.transcriptRepository.save(new Transcript(this.company, 2026, 1, "Q1 call with no promises."));
 		Promise open = new Promise(q2, "Margins will reach 20% by FY27.", PromiseImportance.HIGH);
@@ -108,10 +110,12 @@ class CompanyLedgerApiTests {
 			.andExpect(jsonPath("$.quarters", hasSize(2)))
 			.andExpect(jsonPath("$.quarters[0].fiscalYear").value(2026))
 			.andExpect(jsonPath("$.quarters[0].fiscalQuarter").value(2))
+			.andExpect(jsonPath("$.quarters[0].extractionStatus").value("EXTRACTED"))
 			.andExpect(jsonPath("$.quarters[0].promises", hasSize(2)))
 			.andExpect(jsonPath("$.quarters[0].promises[0].assessment").value("Unassessed"))
 			.andExpect(jsonPath("$.quarters[0].promises[1].assessment").value("Delivered"))
 			.andExpect(jsonPath("$.quarters[1].fiscalQuarter").value(1))
+			.andExpect(jsonPath("$.quarters[1].extractionStatus").value("NOT_EXTRACTED"))
 			.andExpect(jsonPath("$.quarters[1].promises", hasSize(0)));
 	}
 

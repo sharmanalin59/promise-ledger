@@ -7,11 +7,13 @@ import com.promiseledger.promise.Promise;
 import com.promiseledger.promise.PromiseAssessment;
 import com.promiseledger.promise.PromiseImportance;
 import com.promiseledger.promise.PromiseStatus;
+import com.promiseledger.transcript.ExtractionStatus;
 import com.promiseledger.transcript.Transcript;
 
 public record CompanyLedgerResponse(UUID id, String name, String ticker, List<QuarterGroup> quarters) {
 
-	public record QuarterGroup(int fiscalYear, int fiscalQuarter, UUID transcriptId, List<PromiseSummary> promises) {
+	public record QuarterGroup(int fiscalYear, int fiscalQuarter, UUID transcriptId,
+			ExtractionStatus extractionStatus, String extractionError, List<PromiseSummary> promises) {
 	}
 
 	public record PromiseSummary(UUID id, String statement, String category, PromiseImportance importance,
@@ -26,7 +28,7 @@ public record CompanyLedgerResponse(UUID id, String name, String ticker, List<Qu
 				.map(CompanyLedgerResponse::toSummary)
 				.toList();
 			return new QuarterGroup(transcript.getFiscalYear(), transcript.getFiscalQuarter(), transcript.getId(),
-					promises);
+					transcript.getExtractionStatus(), transcript.getExtractionError(), promises);
 		}).toList();
 		return new CompanyLedgerResponse(company.getId(), company.getName(), company.getTicker(), quarters);
 	}

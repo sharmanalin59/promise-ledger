@@ -17,7 +17,8 @@ class ExtractionController {
 
 	@PostMapping("/api/transcripts/{transcriptId}/extract")
 	ExtractionResponse extract(@PathVariable UUID transcriptId) {
-		return ExtractionResponse.from(transcriptId, this.extractionService.extract(transcriptId));
+		ExtractionResult result = this.extractionService.extract(transcriptId);
+		return ExtractionResponse.from(transcriptId, result.promises(), result.statements());
 	}
 
 }

@@ -1,7 +1,6 @@
 package com.promiseledger.security;
 
 import java.io.IOException;
-import java.util.function.Supplier;
 
 import jakarta.servlet.FilterChain;
 import jakarta.servlet.ServletException;
@@ -24,8 +23,6 @@ import org.springframework.security.web.authentication.logout.HttpStatusReturnin
 import org.springframework.security.web.csrf.CookieCsrfTokenRepository;
 import org.springframework.security.web.csrf.CsrfFilter;
 import org.springframework.security.web.csrf.CsrfToken;
-import org.springframework.security.web.csrf.CsrfTokenRequestAttributeHandler;
-import org.springframework.security.web.csrf.CsrfTokenRequestHandler;
 import org.springframework.security.web.csrf.XorCsrfTokenRequestAttributeHandler;
 import org.springframework.security.web.context.HttpSessionSecurityContextRepository;
 import org.springframework.security.web.context.SecurityContextRepository;
@@ -59,7 +56,7 @@ public class SecurityConfig {
 		http.cors((cors) -> {
 		})
 			.csrf((csrf) -> csrf.csrfTokenRepository(csrfTokenRepository)
-				.csrfTokenRequestHandler(new SpaCsrfTokenRequestHandler()))
+				.csrfTokenRequestHandler(new XorCsrfTokenRequestAttributeHandler()))
 			.sessionManagement((sessions) -> sessions.sessionCreationPolicy(SessionCreationPolicy.IF_REQUIRED)
 				.sessionFixation((fixation) -> fixation.changeSessionId()))
 			.securityContext((context) -> context.securityContextRepository(securityContextRepository()))
@@ -104,27 +101,6 @@ public class SecurityConfig {
 				csrfToken.getToken();
 			}
 			filterChain.doFilter(request, response);
-		}
-
-	}
-
-	static final class SpaCsrfTokenRequestHandler implements CsrfTokenRequestHandler {
-
-		private final CsrfTokenRequestHandler plain = new CsrfTokenRequestAttributeHandler();
-
-		private final XorCsrfTokenRequestAttributeHandler xor = new XorCsrfTokenRequestAttributeHandler();
-
-		@Override
-		public void handle(HttpServletRequest request, HttpServletResponse response, Supplier<CsrfToken> csrfToken) {
-			this.xor.handle(request, response, csrfToken);
-		}
-
-		@Override
-		public String resolveCsrfTokenValue(HttpServletRequest request, CsrfToken csrfToken) {
-			String headerValue = request.getHeader(csrfToken.getHeaderName());
-			return (headerValue != null && !headerValue.isBlank())
-					? this.plain.resolveCsrfTokenValue(request, csrfToken)
-					: this.xor.resolveCsrfTokenValue(request, csrfToken);
 		}
 
 	}

@@ -143,7 +143,7 @@ class PersistenceTests {
 
 		assertThatThrownBy(() -> this.jdbcTemplate.update("""
 				INSERT INTO promises (id, transcript_id, statement, importance, status, created_at, updated_at)
-				VALUES (?, ?, 'Invalid status', 'HIGH', 'ACTIVE', UTC_TIMESTAMP(6), UTC_TIMESTAMP(6))
+				VALUES (?, ?, 'Invalid status', 'HIGH', 'ACTIVE', CURRENT_TIMESTAMP(6), CURRENT_TIMESTAMP(6))
 				""", UUID.randomUUID().toString(), promise.getTranscript().getId().toString()))
 			.isInstanceOf(DataAccessException.class)
 			.hasStackTraceContaining("chk_promises_status");
