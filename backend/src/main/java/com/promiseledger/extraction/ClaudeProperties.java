@@ -49,7 +49,7 @@ public record ClaudeProperties(String apiKey, String model, String baseUrl, Dura
 	/**
 	 * Settings that keep a single attempt and a high circuit threshold, for tests of one HTTP call.
 	 */
-	static ClaudeProperties forTests(String apiKey, String model, String baseUrl, Duration timeout, int maxTokens) {
+	public static ClaudeProperties forTests(String apiKey, String model, String baseUrl, Duration timeout, int maxTokens) {
 		return new ClaudeProperties(apiKey, model, baseUrl, Duration.ofSeconds(10), timeout, maxTokens, 1,
 				Duration.ofMillis(1), Duration.ofSeconds(30), 100, Duration.ofMinutes(5), 4, Duration.ofSeconds(1),
 				1_000_000, new BigDecimal("3"), new BigDecimal("15"));

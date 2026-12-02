@@ -2,6 +2,7 @@ package com.promiseledger.promise;
 
 import java.math.BigDecimal;
 import java.time.Instant;
+import java.time.LocalDate;
 import java.util.UUID;
 
 import com.promiseledger.transcript.Transcript;
@@ -15,6 +16,7 @@ import jakarta.persistence.GenerationType;
 import jakarta.persistence.Id;
 import jakarta.persistence.JoinColumn;
 import jakarta.persistence.ManyToOne;
+import jakarta.persistence.PrePersist;
 import jakarta.persistence.Table;
 import org.hibernate.annotations.CreationTimestamp;
 import org.hibernate.annotations.JdbcTypeCode;
@@ -55,6 +57,33 @@ public class Promise {
 	@Column(name = "timeframe")
 	private String timeframe;
 
+	@Column(name = "target")
+	private String target;
+
+	@Column(name = "metric")
+	private String metric;
+
+	@Column(name = "project")
+	private String project;
+
+	@Column(name = "segment")
+	private String segment;
+
+	@Column(name = "deadline")
+	private LocalDate deadline;
+
+	@Column(name = "origin_date")
+	private LocalDate originDate;
+
+	@Column(name = "origin_date_precision", length = 20)
+	private String originDatePrecision;
+
+	@Column(name = "discovered_at", nullable = false)
+	private Instant discoveredAt;
+
+	@Column(name = "lifecycle_status", nullable = false, length = 20)
+	private String lifecycleStatus = "OPEN";
+
 	@Enumerated(EnumType.STRING)
 	@JdbcTypeCode(SqlTypes.VARCHAR)
 	@Column(name = "status", nullable = false, length = 20)
@@ -75,6 +104,17 @@ public class Promise {
 		this.transcript = transcript;
 		this.statement = statement;
 		this.importance = importance;
+		this.discoveredAt = Instant.now();
+	}
+
+	@PrePersist
+	void prepareLifecycle() {
+		if (this.lifecycleStatus == null) {
+			this.lifecycleStatus = "OPEN";
+		}
+		if (this.discoveredAt == null) {
+			this.discoveredAt = Instant.now();
+		}
 	}
 
 	public UUID getId() {
@@ -131,6 +171,70 @@ public class Promise {
 
 	public void setStatus(PromiseStatus status) {
 		this.status = status;
+	}
+
+	public String getLifecycleStatus() {
+		return lifecycleStatus;
+	}
+
+	public void setLifecycleStatus(String lifecycleStatus) {
+		this.lifecycleStatus = lifecycleStatus;
+	}
+
+	public void setStatement(String statement) {
+		this.statement = statement;
+	}
+
+	public String getProject() {
+		return project;
+	}
+
+	public void setProject(String project) {
+		this.project = project;
+	}
+
+	public String getSegment() {
+		return segment;
+	}
+
+	public void setSegment(String segment) {
+		this.segment = segment;
+	}
+
+	public String getMetric() {
+		return metric;
+	}
+
+	public void setMetric(String metric) {
+		this.metric = metric;
+	}
+
+	public void setDeadline(LocalDate deadline) {
+		this.deadline = deadline;
+	}
+
+	public Instant getDiscoveredAt() {
+		return discoveredAt;
+	}
+
+	public LocalDate getDeadline() {
+		return deadline;
+	}
+
+	public LocalDate getOriginDate() {
+		return originDate;
+	}
+
+	public void setOriginDate(LocalDate originDate) {
+		this.originDate = originDate;
+	}
+
+	public String getOriginDatePrecision() {
+		return originDatePrecision;
+	}
+
+	public void setOriginDatePrecision(String originDatePrecision) {
+		this.originDatePrecision = originDatePrecision;
 	}
 
 	public Instant getCreatedAt() {

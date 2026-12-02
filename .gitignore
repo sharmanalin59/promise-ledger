@@ -1,0 +1,10 @@
+.env
+.env.*
+local-secrets.env
+
+# Generated archive and local database exports
+frontend.zip
+mysql-export/
+scripts/Coforge-Limited-Earnings-Call-Transcript-Q2FY27-October-23-2026.pdf
+scripts/mysql-export*.sql
+scripts/mysql-export*.csv

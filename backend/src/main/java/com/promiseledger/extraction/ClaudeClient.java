@@ -20,6 +20,7 @@ import java.util.stream.Collectors;
 
 import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
 import com.fasterxml.jackson.annotation.JsonProperty;
+import com.promiseledger.secrets.ProviderApiKeys;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -33,7 +34,7 @@ import org.springframework.web.client.RestClientException;
 import org.springframework.web.client.RestClientResponseException;
 
 @Component
-public class ClaudeClient {
+public class ClaudeClient implements LlmClient {
 
 	private static final Logger logger = LoggerFactory.getLogger(ClaudeClient.class);
 
@@ -57,9 +58,16 @@ public class ClaudeClient {
 
 	private final ClaudeConcurrencyLimiter concurrency;
 
+	private final ThreadLocal<ClaudeCompletion> lastCompletion = new ThreadLocal<>();
+
 	@Autowired
-	public ClaudeClient(ClaudeProperties properties) {
-		this(properties, RestClient.builder().requestFactory(requestFactory(properties)));
+	public ClaudeClient(ClaudeProperties properties, ProviderApiKeys apiKeys) {
+		this(new ClaudeProperties(apiKeys.claude(properties.apiKey()), properties.model(), properties.baseUrl(),
+				properties.connectTimeout(), properties.timeout(), properties.maxTokens(), properties.maxAttempts(),
+				properties.retryInitialBackoff(), properties.retryMaxBackoff(), properties.circuitFailureThreshold(),
+				properties.circuitOpenDuration(), properties.maxConcurrentCalls(), properties.concurrencyWait(),
+				properties.maxInputTokens(), properties.inputUsdPerMillion(), properties.outputUsdPerMillion()),
+				RestClient.builder().requestFactory(requestFactory(properties)));
 	}
 
 	ClaudeClient(ClaudeProperties properties, RestClient.Builder restClientBuilder) {
@@ -80,15 +88,42 @@ public class ClaudeClient {
 		this.concurrency = new ClaudeConcurrencyLimiter(properties.maxConcurrentCalls(), properties.concurrencyWait());
 	}
 
+	@Override
 	public boolean isConfigured() {
 		return this.properties.hasApiKey();
+	}
+
+	@Override
+	public String providerName() {
+		return ClaudeCompletion.PROVIDER;
+	}
+
+	@Override
+	public String modelName() {
+		return this.properties.model();
+	}
+
+	@Override
+	public String unconfiguredReason() {
+		return "the Claude API key is not configured.";
+	}
+
+	/**
+	 * The completion from the current thread's latest successful {@link #complete} call.
+	 * Callers read it immediately; it is not a cross-request cache.
+	 */
+	public ClaudeCompletion lastCompletion() {
+		return this.lastCompletion.get();
 	}
 
 	/**
 	 * Sends one user message and returns the concatenated text blocks of Claude's reply.
 	 */
+	@Override
 	public String complete(String systemPrompt, String userMessage) {
-		return completeDetailed(systemPrompt, userMessage).text();
+		ClaudeCompletion completion = completeDetailed(systemPrompt, userMessage);
+		this.lastCompletion.set(completion);
+		return completion.text();
 	}
 
 	/**

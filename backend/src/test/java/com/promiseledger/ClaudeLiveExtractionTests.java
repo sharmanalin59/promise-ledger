@@ -23,7 +23,7 @@ import static org.assertj.core.api.Assertions.assertThat;
  * {@code CLAUDE_LIVE_TEST=true} and {@code ANTHROPIC_API_KEY} are set.
  */
 @Import(TestcontainersConfiguration.class)
-@SpringBootTest
+@SpringBootTest(properties = "llm.provider=claude")
 @EnabledIfEnvironmentVariable(named = "CLAUDE_LIVE_TEST", matches = "true")
 @EnabledIfEnvironmentVariable(named = "ANTHROPIC_API_KEY", matches = ".+")
 class ClaudeLiveExtractionTests {
@@ -51,6 +51,20 @@ class ClaudeLiveExtractionTests {
 
 	@AfterEach
 	void deleteTestData() {
+		this.jdbcTemplate.update("DELETE FROM company_assessment_inputs");
+		this.jdbcTemplate.update("DELETE FROM company_assessments");
+		this.jdbcTemplate.update("DELETE FROM promise_development_supports");
+		this.jdbcTemplate.update("DELETE FROM promise_relationship_statements");
+		this.jdbcTemplate.update("DELETE FROM promise_relationships");
+		this.jdbcTemplate.update("DELETE FROM development_reconciliations");
+		this.jdbcTemplate.update("DELETE FROM company_development_update_statements");
+		this.jdbcTemplate.update("DELETE FROM promise_developments");
+		this.jdbcTemplate.update("DELETE FROM company_development_updates");
+		this.jdbcTemplate.update("DELETE FROM company_developments");
+		this.jdbcTemplate.update("DELETE FROM promise_reconciliations");
+		this.jdbcTemplate.update("DELETE FROM promise_embeddings");
+		this.jdbcTemplate.update("DELETE FROM statement_reference_categories");
+		this.jdbcTemplate.update("DELETE FROM statement_references");
 		this.jdbcTemplate.update("DELETE FROM evidence");
 		this.jdbcTemplate.update("DELETE FROM promises");
 		this.jdbcTemplate.update("DELETE FROM extraction_runs");

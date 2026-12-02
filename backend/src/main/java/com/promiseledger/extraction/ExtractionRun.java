@@ -10,22 +10,23 @@ import jakarta.persistence.Entity;
 import jakarta.persistence.EnumType;
 import jakarta.persistence.Enumerated;
 import jakarta.persistence.FetchType;
-import jakarta.persistence.GeneratedValue;
-import jakarta.persistence.GenerationType;
 import jakarta.persistence.Id;
 import jakarta.persistence.JoinColumn;
 import jakarta.persistence.ManyToOne;
+import jakarta.persistence.PostLoad;
+import jakarta.persistence.PostPersist;
 import jakarta.persistence.Table;
+import jakarta.persistence.Transient;
+import org.springframework.data.domain.Persistable;
 import org.hibernate.annotations.CreationTimestamp;
 import org.hibernate.annotations.JdbcTypeCode;
 import org.hibernate.type.SqlTypes;
 
 @Entity
 @Table(name = "extraction_runs")
-public class ExtractionRun {
+public class ExtractionRun implements Persistable<UUID> {
 
 	@Id
-	@GeneratedValue(strategy = GenerationType.UUID)
 	@JdbcTypeCode(SqlTypes.CHAR)
 	@Column(name = "id", length = 36, nullable = false, updatable = false)
 	private UUID id;
@@ -69,12 +70,27 @@ public class ExtractionRun {
 	@Column(name = "created_at", nullable = false, updatable = false)
 	private Instant createdAt;
 
+	@Transient
+	private boolean persisted;
+
 	protected ExtractionRun() {
+	}
+
+	@PostLoad
+	@PostPersist
+	void markPersisted() {
+		this.persisted = true;
+	}
+
+	@Override
+	public boolean isNew() {
+		return !this.persisted;
 	}
 
 	public ExtractionRun(Transcript transcript, String provider, String model, int attemptCount, Integer inputTokens,
 			Integer outputTokens, BigDecimal estimatedCostUsd, long latencyMillis, ClaudeFailureCategory failureCategory,
 			ExtractionRunStatus status) {
+		this.id = UUID.randomUUID();
 		this.transcript = transcript;
 		this.provider = provider;
 		this.model = model;

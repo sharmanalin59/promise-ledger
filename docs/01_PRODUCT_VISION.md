@@ -1,3 +1,5 @@
+﻿> **Earlier note.** The current system is [implementation/PROMISE_LEDGER_HANDBOOK.md](implementation/PROMISE_LEDGER_HANDBOOK.md). This file is product history or a point-in-time audit. Where it disagrees with the handbook, follow the handbook.
+
 # PromiseLedger - Product Vision
 
 PromiseLedger tracks management promises made in earnings call transcripts and verifies whether companies actually delivered on them.

@@ -1,0 +1,312 @@
+{
+  "info": {
+    "name": "Promise Ledger Complete API",
+    "description": "One request per implemented method and path. Call Get CSRF token first so the collection variable csrfToken is set, then Login. Enable the Postman cookie jar so JSESSIONID and XSRF-TOKEN are stored. Do not put passwords or API keys in this collection. Login body username and password are empty on purpose.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "variable": [
+    {
+      "key": "csrfToken",
+      "value": ""
+    }
+  ],
+  "item": [
+    {
+      "name": "Authentication",
+      "item": [
+        {
+          "name": "Get CSRF token",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/api/auth/csrf",
+            "description": "Public. Sets collection variable csrfToken from the JSON token field."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "if (pm.response.code === 200) {",
+                  "  const body = pm.response.json();",
+                  "  pm.collectionVariables.set('csrfToken', body.token);",
+                  "}"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Login",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "X-XSRF-TOKEN", "value": "{{csrfToken}}" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"username\": \"\",\n  \"password\": \"\"\n}"
+            },
+            "url": "{{baseUrl}}/api/auth/login",
+            "description": "Public, CSRF required. Type a username and password in Postman before sending. Do not save them back into this file."
+          }
+        },
+        {
+          "name": "Current user",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/api/auth/me",
+            "description": "Session required."
+          }
+        },
+        {
+          "name": "Logout",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "X-XSRF-TOKEN", "value": "{{csrfToken}}" }
+            ],
+            "url": "{{baseUrl}}/api/auth/logout",
+            "description": "Session and CSRF required. Response is 204."
+          }
+        }
+      ]
+    },
+    {
+      "name": "Companies",
+      "item": [
+        {
+          "name": "List companies",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/api/companies"
+          }
+        },
+        {
+          "name": "Company ledger",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/api/companies/{{companyId}}"
+          }
+        },
+        {
+          "name": "Company promises",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/api/companies/{{companyId}}/promises"
+          }
+        },
+        {
+          "name": "Company developments",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/api/companies/{{companyId}}/developments"
+          }
+        },
+        {
+          "name": "Company development",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/api/companies/{{companyId}}/developments/{{developmentId}}"
+          }
+        },
+        {
+          "name": "Company assessments",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/api/companies/{{companyId}}/assessments"
+          }
+        },
+        {
+          "name": "Quarter workspace",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/api/companies/{{companyId}}/quarters/{{fiscalYear}}/{{fiscalQuarter}}"
+          }
+        }
+      ]
+    },
+    {
+      "name": "Transcripts",
+      "item": [
+        {
+          "name": "Submit transcript text",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "X-XSRF-TOKEN", "value": "{{csrfToken}}" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"companyTicker\": \"COFORGE\",\n  \"fiscalYear\": 2026,\n  \"fiscalQuarter\": 1,\n  \"text\": \"We plan to hire 500 engineers by March 2027.\"\n}"
+            },
+            "url": "{{baseUrl}}/api/transcripts",
+            "description": "201. fiscalYear 2000-2100. fiscalQuarter 1-4. text at most 500000 characters."
+          }
+        },
+        {
+          "name": "Upload transcript PDF",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "X-XSRF-TOKEN", "value": "{{csrfToken}}" }
+            ],
+            "body": {
+              "mode": "formdata",
+              "formdata": [
+                { "key": "companyTicker", "value": "COFORGE", "type": "text" },
+                { "key": "fiscalYear", "value": "2026", "type": "text" },
+                { "key": "fiscalQuarter", "value": "1", "type": "text" },
+                { "key": "file", "type": "file", "src": "", "description": "Choose a local .pdf of at most 10 MB. No file is stored in this collection." }
+              ]
+            },
+            "url": "{{baseUrl}}/api/transcripts/pdf"
+          }
+        },
+        {
+          "name": "Get transcript",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/api/transcripts/{{transcriptId}}"
+          }
+        },
+        {
+          "name": "Extract transcript",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "X-XSRF-TOKEN", "value": "{{csrfToken}}" }
+            ],
+            "url": "{{baseUrl}}/api/transcripts/{{transcriptId}}/extract",
+            "description": "Synchronous. Also starts a reconciliation run. The run id is not in this response."
+          }
+        },
+        {
+          "name": "Retry reconciliation",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "X-XSRF-TOKEN", "value": "{{csrfToken}}" }
+            ],
+            "url": "{{baseUrl}}/api/transcripts/{{transcriptId}}/reconcile",
+            "description": "Always creates a new run when the transcript is EXTRACTED. 409 if it is not extracted."
+          }
+        },
+        {
+          "name": "List reconciliation runs",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/api/transcripts/{{transcriptId}}/reconciliation-runs",
+            "description": "Reads existing runs. Does not start one."
+          }
+        }
+      ]
+    },
+    {
+      "name": "Reconciliation",
+      "item": [
+        {
+          "name": "Get reconciliation run",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/api/reconciliation-runs/{{runId}}"
+          }
+        }
+      ]
+    },
+    {
+      "name": "Promises",
+      "item": [
+        {
+          "name": "Get promise",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/api/promises/{{promiseId}}"
+          }
+        }
+      ]
+    },
+    {
+      "name": "Feedback and overrides",
+      "item": [
+        {
+          "name": "Add feedback",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "X-XSRF-TOKEN", "value": "{{csrfToken}}" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"entityType\": \"PROMISE\",\n  \"entityId\": \"{{promiseId}}\",\n  \"feedbackType\": \"ADDITIONAL_CONTEXT\",\n  \"body\": \"Noted while reading the quarter.\"\n}"
+            },
+            "url": "{{baseUrl}}/api/feedback"
+          }
+        },
+        {
+          "name": "List feedback",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/api/feedback?entityType=PROMISE&entityId={{promiseId}}"
+          }
+        },
+        {
+          "name": "Edit feedback",
+          "request": {
+            "method": "PUT",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "X-XSRF-TOKEN", "value": "{{csrfToken}}" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"feedbackType\": \"CORRECTION\",\n  \"body\": \"Corrected note.\"\n}"
+            },
+            "url": "{{baseUrl}}/api/feedback/{{feedbackId}}"
+          }
+        },
+        {
+          "name": "Add assessment override",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "X-XSRF-TOKEN", "value": "{{csrfToken}}" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"targetType\": \"PROMISE_ASSESSMENT\",\n  \"targetId\": \"{{promiseId}}\",\n  \"note\": \"Analyst note. Replace targetId with an assessment id.\",\n  \"progress\": \"ON_TRACK\"\n}"
+            },
+            "url": "{{baseUrl}}/api/assessment-overrides",
+            "description": "targetId must be an assessment id, not a promise id. progress, outcome, and lifecycleStatus apply only to PROMISE_ASSESSMENT."
+          }
+        },
+        {
+          "name": "List assessment overrides",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/api/assessment-overrides?targetType=PROMISE_ASSESSMENT&targetId={{promiseId}}"
+          }
+        }
+      ]
+    }
+  ]
+}

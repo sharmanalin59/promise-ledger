@@ -1,0 +1,12 @@
+[
+  {
+    "quote": "We will hire 500 engineers by June 2027",
+    "match": "Hire 500 engineers by March 2027",
+    "decoy": "Open a delivery center in Pune"
+  },
+  {
+    "quote": "Revenue growth of 15 percent remains the FY27 outlook",
+    "match": "Expect revenue growth of 15 percent in FY27",
+    "decoy": "The board approved a new office lease"
+  }
+]

@@ -1,17 +1,28 @@
 package com.promiseledger;
 
+import java.io.ByteArrayOutputStream;
+import java.io.IOException;
 import java.util.UUID;
 
 import com.jayway.jsonpath.JsonPath;
+import com.promiseledger.promise.Promise;
+import com.promiseledger.promise.PromiseImportance;
+import com.promiseledger.promise.PromiseRepository;
 import com.promiseledger.transcript.SubmitTranscriptRequest;
 import com.promiseledger.transcript.Transcript;
 import com.promiseledger.transcript.TranscriptRepository;
+import org.apache.pdfbox.pdmodel.PDDocument;
+import org.apache.pdfbox.pdmodel.PDPage;
+import org.apache.pdfbox.pdmodel.PDPageContentStream;
+import org.apache.pdfbox.pdmodel.font.PDType1Font;
+import org.apache.pdfbox.pdmodel.font.Standard14Fonts;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.context.annotation.Import;
 import org.springframework.http.MediaType;
+import org.springframework.mock.web.MockMultipartFile;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.ResultActions;
 import org.springframework.transaction.annotation.Transactional;
@@ -19,8 +30,11 @@ import org.springframework.transaction.annotation.Transactional;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.hamcrest.Matchers.containsString;
 import static org.hamcrest.Matchers.hasSize;
+import static org.hamcrest.Matchers.nullValue;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.user;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.multipart;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
@@ -37,6 +51,9 @@ class TranscriptApiTests {
 
 	@Autowired
 	private TranscriptRepository transcriptRepository;
+
+	@Autowired
+	private PromiseRepository promiseRepository;
 
 	@Test
 	void storesTranscriptAndReturnsItsDetails() throws Exception {
@@ -59,6 +76,38 @@ class TranscriptApiTests {
 		Transcript stored = this.transcriptRepository.findById(id).orElseThrow();
 		assertThat(stored.getText()).isEqualTo("We expect revenue growth of 15% next year.");
 		assertThat(stored.getCompany().getTicker()).isEqualTo("KPITTECH");
+	}
+
+	@Test
+	void returnsTranscriptTextAndItsPromises() throws Exception {
+		String created = submit(request("NEWGEN", 2025, 3, "We will hire 500 engineers this year."))
+			.andExpect(status().isCreated())
+			.andReturn()
+			.getResponse()
+			.getContentAsString();
+		UUID id = UUID.fromString(JsonPath.read(created, "$.id"));
+		Transcript stored = this.transcriptRepository.findById(id).orElseThrow();
+		Promise promise = new Promise(stored, "Hire 500 engineers this year.", PromiseImportance.HIGH);
+		promise.setCategory("hiring");
+		promise.setTimeframe("this year");
+		this.promiseRepository.saveAndFlush(promise);
+
+		this.mockMvc.perform(get("/api/transcripts/" + id).with(user("demo")))
+			.andExpect(status().isOk())
+			.andExpect(jsonPath("$.companyTicker").value("NEWGEN"))
+			.andExpect(jsonPath("$.text").value("We will hire 500 engineers this year."))
+			.andExpect(jsonPath("$.extractionStatus").value("NOT_EXTRACTED"))
+			.andExpect(jsonPath("$.extractionError").value(nullValue()))
+			.andExpect(jsonPath("$.promises", hasSize(1)))
+			.andExpect(jsonPath("$.promises[0].statement").value("Hire 500 engineers this year."))
+			.andExpect(jsonPath("$.promises[0].assessment").value("Unassessed"));
+	}
+
+	@Test
+	void missingTranscriptIsNotFound() throws Exception {
+		this.mockMvc.perform(get("/api/transcripts/" + UUID.randomUUID()).with(user("demo")))
+			.andExpect(status().isNotFound())
+			.andExpect(jsonPath("$.detail", containsString("was not found")));
 	}
 
 	@Test
@@ -154,6 +203,78 @@ class TranscriptApiTests {
 			.andExpect(content().contentType(MediaType.APPLICATION_PROBLEM_JSON))
 			.andExpect(jsonPath("$.detail", containsString("NEWGEN FY2026 Q3 already exists")));
 		assertThat(this.transcriptRepository.count()).isEqualTo(1);
+	}
+
+	@Test
+	void storesTextExtractedFromPdf() throws Exception {
+		byte[] pdf = pdf("We expect revenue growth of 15 percent next year.");
+
+		String response = upload("KPITTECH", 2026, 1, pdf, "call.pdf")
+			.andExpect(status().isCreated())
+			.andExpect(jsonPath("$.companyTicker").value("KPITTECH"))
+			.andExpect(jsonPath("$.fiscalYear").value(2026))
+			.andExpect(jsonPath("$.fiscalQuarter").value(1))
+			.andReturn()
+			.getResponse()
+			.getContentAsString();
+
+		UUID id = UUID.fromString(JsonPath.read(response, "$.id"));
+		assertThat(this.transcriptRepository.findById(id).orElseThrow().getText())
+			.contains("We expect revenue growth of 15 percent next year.");
+	}
+
+	@Test
+	void rejectsNonPdfUpload() throws Exception {
+		upload("KPITTECH", 2026, 1, "not a pdf".getBytes(), "notes.txt")
+			.andExpect(status().isBadRequest())
+			.andExpect(jsonPath("$.detail").value("File must be a PDF."));
+		assertThat(this.transcriptRepository.count()).isZero();
+	}
+
+	@Test
+	void rejectsPdfWithNoExtractableText() throws Exception {
+		upload("KPITTECH", 2026, 2, pdf(null), "blank.pdf")
+			.andExpect(status().isBadRequest())
+			.andExpect(jsonPath("$.detail").value("The PDF contains no extractable text."));
+	}
+
+	@Test
+	void rejectsSecondPdfForSameCompanyAndQuarter() throws Exception {
+		upload("LTIM", 2026, 4, pdf("First call."), "first.pdf").andExpect(status().isCreated());
+
+		upload("LTIM", 2026, 4, pdf("Second call."), "second.pdf")
+			.andExpect(status().isConflict())
+			.andExpect(jsonPath("$.detail", containsString("LTIM FY2026 Q4 already exists")));
+	}
+
+	private ResultActions upload(String ticker, int fiscalYear, int fiscalQuarter, byte[] bytes, String filename)
+			throws Exception {
+		MockMultipartFile file = new MockMultipartFile("file", filename, MediaType.APPLICATION_PDF_VALUE, bytes);
+		return this.mockMvc.perform(multipart("/api/transcripts/pdf").file(file)
+			.param("companyTicker", ticker)
+			.param("fiscalYear", String.valueOf(fiscalYear))
+			.param("fiscalQuarter", String.valueOf(fiscalQuarter))
+			.with(user("demo"))
+			.with(csrf()));
+	}
+
+	private static byte[] pdf(String text) throws IOException {
+		try (PDDocument document = new PDDocument()) {
+			PDPage page = new PDPage();
+			document.addPage(page);
+			if (text != null) {
+				try (PDPageContentStream stream = new PDPageContentStream(document, page)) {
+					stream.beginText();
+					stream.setFont(new PDType1Font(Standard14Fonts.FontName.HELVETICA), 12);
+					stream.newLineAtOffset(50, 700);
+					stream.showText(text);
+					stream.endText();
+				}
+			}
+			ByteArrayOutputStream out = new ByteArrayOutputStream();
+			document.save(out);
+			return out.toByteArray();
+		}
 	}
 
 	private ResultActions submit(String json) throws Exception {

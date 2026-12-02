@@ -1,7 +1,9 @@
 package com.promiseledger;
 
+import com.jayway.jsonpath.JsonPath;
 import com.promiseledger.user.User;
 import com.promiseledger.user.UserRepository;
+import jakarta.servlet.http.Cookie;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -141,6 +143,26 @@ class AuthApiTests {
 			.andExpect(status().isOk())
 			.andExpect(jsonPath("$.token").isNotEmpty())
 			.andExpect(jsonPath("$.headerName").value("X-XSRF-TOKEN"));
+	}
+
+	@Test
+	void loginAcceptsJsonCsrfTokenWithTheCookieFromThatResponse() throws Exception {
+		MvcResult csrf = this.mockMvc.perform(get("/api/auth/csrf")).andExpect(status().isOk()).andReturn();
+		String token = JsonPath.read(csrf.getResponse().getContentAsString(), "$.token");
+		Cookie cookie = csrf.getResponse().getCookie("XSRF-TOKEN");
+
+		assertThat(cookie).isNotNull();
+		assertThat(token).isNotEqualTo(cookie.getValue());
+
+		this.mockMvc
+			.perform(post("/api/auth/login").cookie(cookie)
+				.header("X-XSRF-TOKEN", token)
+				.contentType(MediaType.APPLICATION_JSON)
+				.content("""
+						{"username": "demo", "password": "demo"}
+						"""))
+			.andExpect(status().isOk())
+			.andExpect(jsonPath("$.username").value("demo"));
 	}
 
 	private ResultActions login(String username, String password) throws Exception {
