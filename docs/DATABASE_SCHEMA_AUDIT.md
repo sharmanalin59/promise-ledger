@@ -1,3 +1,5 @@
+﻿> **Earlier note.** The current system is [implementation/PROMISE_LEDGER_HANDBOOK.md](implementation/PROMISE_LEDGER_HANDBOOK.md). This file is product history or a point-in-time audit. Where it disagrees with the handbook, follow the handbook.
+
 # Database schema audit
 
 Source: Flyway `backend/src/main/resources/db/migration/V1__create_schema.sql` through `V14__reconciliation_runs.sql`, compared with the JPA entities in `backend/src/main/java`. A live PostgreSQL database was not queried for this audit. Hibernate is set to `ddl-auto=validate`, so a process that has started against these migrations should match them. This document does not claim a live catalog check.

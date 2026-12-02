@@ -1,3 +1,5 @@
+﻿> **Earlier note.** The current system is [implementation/PROMISE_LEDGER_HANDBOOK.md](implementation/PROMISE_LEDGER_HANDBOOK.md). This file is product history or a point-in-time audit. Where it disagrees with the handbook, follow the handbook.
+
 # Statement reference gap analysis
 
 Source: JPA entities, Flyway V1–V14, and the reconciliation and assessment services. A live database was not queried, so row counts and how many legacy promises lack a `CREATED` statement link were not measured. V7 defines `map_legacy_promises()` for that backfill. Whether it was executed is recorded only in a database this audit did not open.

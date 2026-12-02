@@ -1,3 +1,5 @@
+﻿> **Earlier note.** The current system is [implementation/PROMISE_LEDGER_HANDBOOK.md](implementation/PROMISE_LEDGER_HANDBOOK.md). This file is product history or a point-in-time audit. Where it disagrees with the handbook, follow the handbook.
+
 # Technical audit summary
 
 Audit date: 2026-11-30. Sources are the Spring controllers, Flyway V1–V14, JPA entities, and `frontend/src`. Jira text and older guides were not used as evidence. A live PostgreSQL database and a running API process were not queried. Schema conclusions are from the migrations and entities. Endpoint conclusions are from the controllers.

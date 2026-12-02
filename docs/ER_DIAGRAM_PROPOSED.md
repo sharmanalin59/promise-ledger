@@ -1,3 +1,5 @@
+﻿> **Earlier note.** The current system is [implementation/PROMISE_LEDGER_HANDBOOK.md](implementation/PROMISE_LEDGER_HANDBOOK.md). This file is product history or a point-in-time audit. Where it disagrees with the handbook, follow the handbook.
+
 # Proposed entity relationship diagram
 
 This diagram is a proposal. None of the tables or columns introduced here exist in V1–V14. The current diagram is `ER_DIAGRAM_CURRENT.md`. Existing tables stay, including derived text columns. New pieces are prefixed `proposed_` so they cannot be read as the current catalog.

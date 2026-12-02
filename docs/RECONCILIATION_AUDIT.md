@@ -1,3 +1,5 @@
+﻿> **Earlier note.** The current system is [implementation/PROMISE_LEDGER_HANDBOOK.md](implementation/PROMISE_LEDGER_HANDBOOK.md). This file is product history or a point-in-time audit. Where it disagrees with the handbook, follow the handbook.
+
 # Reconciliation and observability audit
 
 Source: `ReconciliationRunService`, `ReconciliationService`, `DevelopmentReconciliationService`, `HybridCandidateRetriever`, `PromiseAssessmentService`, `CompanyAssessmentService`, and V9, V10, and V14. No live log file or database was inspected. Logging configuration sends these lines to stdout. There is no log file path in `application.properties`.

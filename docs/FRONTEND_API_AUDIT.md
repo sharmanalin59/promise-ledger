@@ -1,3 +1,5 @@
+﻿> **Earlier note.** The current system is [implementation/PROMISE_LEDGER_HANDBOOK.md](implementation/PROMISE_LEDGER_HANDBOOK.md). This file is product history or a point-in-time audit. Where it disagrees with the handbook, follow the handbook.
+
 # Frontend API audit
 
 Source: `frontend/src` pages, `App.tsx`, `api/client.ts`, and components. No production component imports mock data. Tests mock `fetch`. This audit did not redesign the UI.

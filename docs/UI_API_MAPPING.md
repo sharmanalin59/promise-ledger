@@ -1,3 +1,5 @@
+﻿> **Earlier note.** The current system is [implementation/PROMISE_LEDGER_HANDBOOK.md](implementation/PROMISE_LEDGER_HANDBOOK.md). This file is product history or a point-in-time audit. Where it disagrees with the handbook, follow the handbook.
+
 # UI to API mapping
 
 Each row is a control or screen in `frontend/src` and the backend route it actually calls. “Missing” means no controller implements that capability. Paths are the ones in source, not a wishlist.

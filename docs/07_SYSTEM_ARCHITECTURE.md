@@ -1,3 +1,5 @@
+﻿> **Earlier note.** The current system is [implementation/PROMISE_LEDGER_HANDBOOK.md](implementation/PROMISE_LEDGER_HANDBOOK.md). This file is product history or a point-in-time audit. Where it disagrees with the handbook, follow the handbook.
+
 # 07 — SYSTEM ARCHITECTURE
 
 ## 1. Purpose
@@ -34,7 +36,7 @@ PromiseLedger is not designed as an autonomous agentic system. The application c
               │                     │                     │
               ▼                     ▼                     ▼
        ┌─────────────┐      ┌──────────────┐      ┌─────────────┐
-       │   MySQL     │      │ Claude / LLM │      │ External    │
+       │ PostgreSQL  │      │ Claude / LLM │      │ External    │
        │             │      │              │      │ Data APIs   │
        └─────────────┘      └──────────────┘      └─────────────┘
               ▲                                            │
@@ -636,7 +638,7 @@ The detailed API contract should be documented separately.
 
 # 16. Database Architecture
 
-MySQL is the system of record.
+PostgreSQL 16 with pgvector is the system of record.
 
 Conceptually:
 
@@ -810,7 +812,7 @@ Docker Compose
     │
     ├── Spring Boot application (single container)
     │
-    └── MySQL 8 (container)
+    └── PostgreSQL 16 with pgvector (container)
 ```
 
 No AWS services are required to implement or run the MVP.
@@ -833,7 +835,7 @@ A possible future AWS production deployment:
                  Spring Boot API
                        │
                        ▼
-                     MySQL
+                     PostgreSQL
                      (RDS)
 ```
 
@@ -949,7 +951,7 @@ PromiseLedger follows this model:
          └───────┬─────────────┬───────┘
                  │             │
                  ▼             ▼
-             MySQL           Claude
+             PostgreSQL      Claude
                                 │
                           Semantic Tasks
                                 │

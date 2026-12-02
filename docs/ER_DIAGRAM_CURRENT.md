@@ -1,3 +1,5 @@
+﻿> **Earlier note.** The current system is [implementation/PROMISE_LEDGER_HANDBOOK.md](implementation/PROMISE_LEDGER_HANDBOOK.md). This file is product history or a point-in-time audit. Where it disagrees with the handbook, follow the handbook.
+
 # Current entity relationship diagram
 
 This diagram is the schema created by Flyway V1 through V14. It is not a proposal. A live database was not queried. Cardinalities follow the foreign keys and unique constraints in those migrations.

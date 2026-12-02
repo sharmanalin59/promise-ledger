@@ -1,3 +1,5 @@
+﻿> **Earlier note.** The current system is [implementation/PROMISE_LEDGER_HANDBOOK.md](implementation/PROMISE_LEDGER_HANDBOOK.md). This file is product history or a point-in-time audit. Where it disagrees with the handbook, follow the handbook.
+
 # Backend API inventory
 
 Source: Spring controllers under `backend/src/main/java` as of Flyway V1–V14. This inventory was read from those classes, their request and response records, and the services they call. It was not taken from Jira. Example JSON shows the field shape of those records. It is not a captured live response.

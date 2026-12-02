@@ -1,17 +1,19 @@
+﻿> **Earlier note.** The current system is [implementation/PROMISE_LEDGER_HANDBOOK.md](implementation/PROMISE_LEDGER_HANDBOOK.md). This file is product history or a point-in-time audit. Where it disagrees with the handbook, follow the handbook.
+
 # Tech Stack Decision
 
 ## Backend
 
 - Java 21
 - Spring Boot
-- MySQL (primary DB)
+- PostgreSQL 16 with pgvector (primary DB)
 - Flyway migrations
 - Docker
 - Maven
 
 ## Data Strategy
 
-- Store raw earnings call transcripts in MySQL (LONGTEXT)
+- Store raw earnings call transcripts in PostgreSQL (text)
 - Extracted promises stored in relational tables
 - Optional JSON column for AI metadata caching
 
