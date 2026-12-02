@@ -77,10 +77,19 @@ class LlmProviderClientTests {
 			.andRespond(withRawStatus(401));
 		server.expect(requestTo(
 				"https://generativelanguage.googleapis.com/v1beta/models/gemini-test:generateContent"))
+			.andRespond(withRawStatus(503));
+		server.expect(requestTo(
+				"https://generativelanguage.googleapis.com/v1beta/models/gemini-test:generateContent"))
 			.andRespond(withSuccess("<html>bad</html>", MediaType.APPLICATION_JSON));
 
 		assertThatThrownBy(() -> client.complete("system", "user")).isExactlyInstanceOf(ClaudeException.class)
-			.hasMessage("Gemini API returned HTTP 401.");
+			.hasMessage("Gemini API returned HTTP 401.")
+			.extracting((thrown) -> ((ClaudeException) thrown).category())
+			.isEqualTo(ClaudeFailureCategory.CLIENT_ERROR);
+		assertThatThrownBy(() -> client.complete("system", "user")).isExactlyInstanceOf(ClaudeException.class)
+			.hasMessage("Gemini API returned HTTP 503.")
+			.extracting((thrown) -> ((ClaudeException) thrown).category())
+			.isEqualTo(ClaudeFailureCategory.TRANSIENT);
 		assertThatThrownBy(() -> client.complete("system", "user")).isExactlyInstanceOf(ClaudeException.class)
 			.hasMessage("Gemini API returned an unreadable response.");
 

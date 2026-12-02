@@ -24,7 +24,9 @@ final class LlmHttp {
 	}
 
 	static ClaudeException httpStatus(String provider, RestClientResponseException ex) {
-		return new ClaudeException(provider + " API returned HTTP " + ex.getStatusCode().value() + ".", ex);
+		int status = ex.getStatusCode().value();
+		return new ClaudeException(provider + " API returned HTTP " + status + ".", ex, categoryForStatus(status), 1,
+				null, null, null, null);
 	}
 
 	static RuntimeException unreachable(String provider, Duration timeout, ResourceAccessException ex,
@@ -33,7 +35,17 @@ final class LlmHttp {
 			return new ClaudeTimeoutException(
 					provider + " API did not respond within " + timeout.toSeconds() + " seconds.", ex);
 		}
-		return new ClaudeException(connectionMessage, ex);
+		return new ClaudeException(connectionMessage, ex, ClaudeFailureCategory.TRANSIENT, 1, null, null, null, null);
+	}
+
+	private static ClaudeFailureCategory categoryForStatus(int status) {
+		if (status == 429) {
+			return ClaudeFailureCategory.RATE_LIMITED;
+		}
+		if (status == 408 || status == 500 || status == 502 || status == 503 || status == 504 || status == 529) {
+			return ClaudeFailureCategory.TRANSIENT;
+		}
+		return ClaudeFailureCategory.CLIENT_ERROR;
 	}
 
 	private static boolean isTimeout(Throwable ex) {

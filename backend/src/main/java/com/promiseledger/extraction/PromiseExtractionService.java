@@ -225,8 +225,8 @@ public class PromiseExtractionService {
 	}
 
 	private ExtractionResponse.ExtractionUsage recordRun(Run run, ClaudeException ex) {
-		return recordRun(run.transcriptId, ClaudeCompletion.PROVIDER, run.model, ex.attempts(), ex.inputTokens(),
-				ex.outputTokens(), ex.estimatedCostUsd(), run.elapsedMs(), ExtractionRunStatus.FAILED, ex.category());
+		return recordRun(run.transcriptId, run.provider, run.model, ex.attempts(), ex.inputTokens(), ex.outputTokens(),
+				ex.estimatedCostUsd(), run.elapsedMs(), ExtractionRunStatus.FAILED, ex.category());
 	}
 
 	private ExtractionResponse.ExtractionUsage recordRun(Run run, ExtractionRunStatus status,
